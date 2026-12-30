@@ -158,9 +158,16 @@ class Site:
                 if name in self.names:
                     raise Invalid(f"Two people are called {name}")
                 self.names[name] = p
-        self.pubs = sorted(data["publications"], key=lambda r: -r["year"])
+        # Also accept earlier LabHub exports, which included the full archive.
+        self.pubs = sorted((r.copy() for r in data["publications"] if r["year"] >= 2018), key=lambda r: -r["year"])
+        for paper in self.pubs:
+            paper["venue"] = re.sub(r"\s*(?:,\s*oral(?: presentation)?|\(oral(?: presentation)?\))$", "",
+                                    paper["venue"].strip(), flags=re.I)
         self.talks = sorted(data["talks"], key=lambda r: r["date"], reverse=True)
-        self.news = sorted(data["news"], key=lambda r: r["date"], reverse=True)
+        self.news = sorted((r.copy() for r in data["news"]), key=lambda r: r["date"], reverse=True)
+        for item in self.news:
+            if item["kind"] == "Papers":
+                item["text"] = re.sub(r" (?:\(oral\)|for oral presentation)(?=[.!?]|$)", "", item["text"], flags=re.I)
         self.papers = {p["id"]: [] for p in people}
         for r in self.pubs:
             for p in self.authors(r):
