@@ -2,6 +2,49 @@
 const $=i=>document.getElementById(i);
 const plain=t=>t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
 
+const gallery=$('lab-photos');
+if(gallery){
+  const slides=[...gallery.querySelectorAll('img')];
+  const controls=gallery.querySelector('.photo-controls'),toggle=controls.querySelector('button');
+  const motion=matchMedia('(prefers-reduced-motion: reduce)');
+  let current=0,playing=!motion.matches,timer;
+  const dots=slides.map((slide,i)=>{
+    const dot=document.createElement('button');
+    dot.type='button';
+    dot.setAttribute('aria-label',`Show photo ${i+1}: ${slide.alt}`);
+    dot.onclick=()=>{show(i);play(false)};
+    controls.append(dot);
+    return dot;
+  });
+  function show(i){
+    const next=slides[i];
+    if(!next.complete||!next.naturalWidth)return;
+    slides[current].setAttribute('aria-hidden','true');
+    dots[current].removeAttribute('aria-current');
+    next.removeAttribute('aria-hidden');
+    dots[i].setAttribute('aria-current','true');
+    current=i;
+  }
+  function play(on){
+    playing=on;
+    toggle.setAttribute('aria-label',on?'Pause slideshow':'Play slideshow');
+    toggle.classList.toggle('paused',!on);
+    clearInterval(timer);
+    if(on&&!document.hidden)timer=setInterval(()=>{
+      for(let offset=1;offset<slides.length;offset++){
+        const i=(current+offset)%slides.length;
+        if(slides[i].complete&&slides[i].naturalWidth){show(i);break}
+      }
+    },2500);
+  }
+  dots[0].setAttribute('aria-current','true');
+  toggle.onclick=()=>play(!playing);
+  document.addEventListener('visibilitychange',()=>play(playing));
+  motion.addEventListener('change',()=>play(!motion.matches));
+  controls.hidden=false;
+  play(playing);
+}
+
 // Filters. Every row is already in the page; this only hides the ones that do not match.
 const list=$('list');
 if(list){
@@ -26,17 +69,5 @@ if(list){
   const by=new URLSearchParams(location.search).get('author');
   if(who&&[...who.options].some(o=>o.value===by))who.value=by;
   run();
-}
-
-// Palettes, remembered per browser.
-const pal=$('pal');
-if(pal){
-const P={blue:['Current blue','#032d86','#cfe0ff'],green:['Alberta green','#154734','#f2cd00'],violet:['Violet','#5a45c4','#ffc9e4'],viridis:['Viridis night','#2a0b3f','#fde725'],graphite:['Graphite','#1c1d1f','#ff5a1f']};
-const set=k=>{document.documentElement.dataset.p=k;$('pal-'+k).checked=true;$('pname').textContent=P[k][0]};
-$('sw').innerHTML=Object.entries(P).map(([k,[n,a,b]])=>`<label title="${n}"><input type="radio" name="pal" id="pal-${k}" value="${k}" aria-label="${n}"><i style="--a:${a};--b:${b}"></i></label>`).join('');
-let saved;try{saved=localStorage.getItem('lab-palette')}catch{}
-set(Object.hasOwn(P,saved||'')?saved:document.documentElement.dataset.p);
-$('sw').addEventListener('change',e=>{set(e.target.value);try{localStorage.setItem('lab-palette',e.target.value)}catch{}});
-pal.hidden=false;
 }
 }

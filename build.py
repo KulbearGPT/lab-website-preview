@@ -22,6 +22,15 @@ ABOUT = (
     "conducts research in computer vision and its applications."
 )
 OPENINGS = "We have open positions for Postdoctoral Fellows, PhD/MSc students, and on-site research interns."
+LAB_PHOTOS = (
+    ("lab/dinner-2026", "Lab members at dinner in December 2026"),
+    ("lab/seattle-2024", "The group at dinner during CVPR 2024 in Seattle"),
+    ("lab/dinner-2025", "Lab members around a round table in December 2025"),
+    ("group-lunch", "Lab members smiling at the camera from both sides of a long lunch table"),
+    ("lab/dinner-2026-b", "The December 2026 dinner seen from the end of the table"),
+    ("lab/lunch-2023", "Lab members at lunch in December 2023"),
+    ("lab/dinner-2025-b", "The group gathered under a lantern at the December 2025 dinner"),
+)
 GITHUB = "https://github.com/Vision-and-Learning-Lab-UAlberta"
 AREAS = (
     "Human pose and motion",
@@ -145,9 +154,9 @@ def check(data, images):
 
 
 class Site:
-    def __init__(self, data, out, base, palette, switcher, noindex=False):
+    def __init__(self, data, out, base, *, noindex=False):
         self.d, self.out, self.base = data, out, base.rstrip("/")
-        self.palette, self.switcher, self.noindex = palette, switcher, noindex
+        self.noindex = noindex
         self.icons = json.loads((HERE / "template/icons.json").read_text())
         self.urls = []
         people = data["people"]
@@ -293,21 +302,15 @@ class Site:
         if ld:
             text = json.dumps({"@context": "https://schema.org", **ld}, ensure_ascii=False)
             data = f'<script type="application/ld+json">{text.replace("<", chr(92) + "u003c")}</script>\n'
-        pal = (
-            '<fieldset id="pal" aria-label="Colour template" hidden><output id="pname"></output>'
-            '<span id="sw" style="display:flex"></span></fieldset>\n'
-            if self.switcher
-            else ""
-        )
         line = f"<b>Join the lab</b> {e(OPENINGS)}"
         copy = f'<span aria-hidden="true">{line}</span>'
         notice = (
-            '<aside class="notice" aria-label="Openings"><div class="run">'
-            f"<p><span>{line}</span>{copy * 2}</p><p aria-hidden=\"true\">{copy * 3}</p></div>"
+            '<aside class="notice" aria-label="Openings"><a class="run" href="mailto:lcheng5@ualberta.ca">'
+            f"<p><span>{line}</span>{copy * 2}</p><p aria-hidden=\"true\">{copy * 3}</p></a>"
             '<label><input type="checkbox" aria-label="Pause the scrolling notice"><i></i></label></aside>\n'
         )
         text = f"""<!DOCTYPE html>
-<html lang="en" data-p="{self.palette}">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -330,7 +333,7 @@ class Site:
 {body}
 </main>
 <footer class="g"><div><h2>Join the lab</h2><p>{e(OPENINGS)}</p></div><div>Department of Electrical and Computer Engineering<br>University of Alberta<br><a href="{GITHUB}">GitHub</a></div></footer>
-{pal}<script src="{root}site.js"></script>
+<script src="{root}site.js"></script>
 </body>
 </html>
 """
@@ -390,11 +393,19 @@ class Site:
             for _, group in self.grouped("alumni")
             for p in group
         )
+        photos = "".join(
+            f'<img src="img/{name}.jpg" alt="{e(alt)}" '
+            + ('aria-hidden="true" fetchpriority="low">' if i else 'fetchpriority="high">')
+            for i, (name, alt) in enumerate(LAB_PHOTOS)
+        )
         pi = self.director
         body = f"""<section class="hero">
 <div class="copy" style="padding-left:max(18px,min(5vw,72px),calc((100vw - 1480px)/2))"><h1>Teaching machines to see people, objects and scenes</h1>
 <p>{e(ABOUT)}</p></div>
-<img class="photo" src="img/group-lunch.jpg" alt="Lab members smiling at the camera from both sides of a long lunch table">
+<div class="photo" id="lab-photos" role="region" aria-roledescription="carousel" aria-label="Lab photos">
+{photos}
+<div class="photo-controls" hidden><button type="button" class="photo-toggle"></button></div>
+</div>
 </section>
 <section class="bar g"><div class="head"><h2>Latest news</h2><a href="news/">All news</a></div><ul>{news(self.news[:3], "li")}</ul></section>
 <section class="g s lead"><div class="head"><h2>Recent highlighted publications</h2><a href="publications/">All {len(self.pubs)} publications</a></div>{lead}</section>
@@ -619,7 +630,7 @@ class Site:
         b = e(self.base)
         self.write(
             "404.html",
-            f'<!DOCTYPE html><html lang="en" data-p="{self.palette}"><head><meta charset="utf-8">'
+            '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">'
             f'<title>Page not found | {LAB_FULL}</title><link rel="stylesheet" href="{b}/style.css"></head>'
             f'<body><main class="g s"><h1>Page not found</h1><p><a class="more" href="{b}/">Go to the homepage</a></p>'
@@ -649,8 +660,6 @@ def main():
     parser.add_argument("export", type=Path, help="folder with site.json and images/")
     parser.add_argument("out", type=Path, help="folder to create; must not exist unless built by this script")
     parser.add_argument("--base-url", required=True)
-    parser.add_argument("--palette", default="blue", choices=("blue", "green", "violet", "viridis", "graphite"))
-    parser.add_argument("--palette-switcher", action="store_true", help="let visitors try every palette")
     parser.add_argument("--noindex", action="store_true", help="ask search engines to ignore this copy; for test sites")
     args = parser.parse_args()
     marker = ".built-by-lab-website"
@@ -665,7 +674,7 @@ def main():
         with tempfile.TemporaryDirectory(dir=args.out.parent) as tmp:
             work = Path(tmp) / "site"
             work.mkdir()
-            site = Site(data, work, args.base_url, args.palette, args.palette_switcher, args.noindex)
+            site = Site(data, work, args.base_url, noindex=args.noindex)
             site.build(args.export / "images")
             (work / marker).touch()
             if args.out.exists():

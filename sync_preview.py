@@ -70,7 +70,7 @@ def render(snapshot, previous, out):
         write_images(site, snapshot["images"], images)
         build.check(site, images)
         out.mkdir()
-        build.Site(site, out, PREVIEW, "blue", switcher=True, noindex=True).build(images)
+        build.Site(site, out, PREVIEW, noindex=True).build(images)
     # Compare the output, so a template or image edit also triggers a deployment.
     digest = hashlib.sha256()
     for path in sorted(out.rglob("*")):
