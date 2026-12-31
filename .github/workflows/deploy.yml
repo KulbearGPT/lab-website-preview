@@ -2,6 +2,8 @@ name: Build and deploy
 on:
   push:
     branches: [main]
+  schedule:
+    - cron: '23 0,12 * * *'
   workflow_dispatch:
 permissions:
   contents: read
@@ -9,22 +11,28 @@ concurrency:
   group: pages
 jobs:
   build:
+    if: github.repository == 'KulbearGPT/lab-website-preview' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    outputs:
+      changed: ${{ steps.sync.outputs.changed }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
-      - run: >
-          python build.py data _site
-          --base-url "https://${GITHUB_REPOSITORY_OWNER,,}.github.io/${GITHUB_REPOSITORY#*/}"
-          --palette-switcher --noindex
+      - name: Fetch public LabHub data, validate and build the preview
+        id: sync
+        run: python sync_preview.py
       - uses: actions/upload-pages-artifact@v5
+        if: steps.sync.outputs.changed == 'true'
         with:
           path: _site
   deploy:
     needs: build
+    if: needs.build.outputs.changed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
