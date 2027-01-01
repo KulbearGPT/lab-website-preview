@@ -124,3 +124,5 @@ h3 a.name,h4 a.name,b a.name{font-weight:inherit}
 @media(prefers-reduced-motion:reduce){.notice p{animation:none;white-space:normal;width:100%}.notice [aria-hidden],.notice label{display:none}.notice span{padding-inline:18px;text-align:center}}
 .dir .edh{font:700 19px/1.3 Archivo,sans-serif;letter-spacing:0;margin:24px 0 8px}.edu{list-style:none;margin:0 0 14px;padding:0}.edu li{padding:5px 0}.edu b{display:block;font-weight:600}.edu span{color:var(--sub)}
 .dir{align-items:start}
+#earlier-work:not(:target){display:none}
+#earlier-work a{color:inherit;text-decoration:underline}

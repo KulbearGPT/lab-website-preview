@@ -2,6 +2,16 @@
 const $=i=>document.getElementById(i);
 const plain=t=>t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
 
+// Old Hugo navigation used fragments on the homepage. Keep Pages project prefixes.
+if(document.querySelector('main > .hero')){
+  const followSection=()=>{
+    const route={'#posts':'news/','#people':'people/','#publications':'publications/','#talks':'journal-club/'}[location.hash];
+    if(route)location.replace(new URL(route,location.href));
+  };
+  followSection();
+  window.addEventListener('hashchange',followSection);
+}
+
 const gallery=$('lab-photos');
 if(gallery){
   const slides=[...gallery.querySelectorAll('img')];

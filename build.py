@@ -21,6 +21,10 @@ ABOUT = (
     "The Vision and Learning Lab at the University of Alberta, led by Dr. Li Cheng, "
     "conducts research in computer vision and its applications."
 )
+HOME_DESCRIPTION = (
+    "Explore computer vision research on human motion, 3D generation and medical imaging "
+    "at Dr. Li Cheng’s Vision and Learning Lab, University of Alberta."
+)
 OPENINGS = "We have open positions for Postdoctoral Fellows, PhD/MSc students, and on-site research interns."
 LAB_PHOTOS = (
     ("lab/dinner-2026", "Lab members at dinner in December 2026"),
@@ -153,10 +157,93 @@ def check(data, images):
             need((images / path).is_file(), f"Missing image: {path}")
 
 
+JOURNALS = {
+    "ACM TOMM": "ACM Transactions on Multimedia Computing, Communications, and Applications",
+    "IJCV": "International Journal of Computer Vision",
+    "JoVE": "Journal of Visualized Experiments",
+    "MIA": "Medical Image Analysis",
+    "MedIA": "Medical Image Analysis",
+    "TCSVT": "IEEE Transactions on Circuits and Systems for Video Technology",
+    "TIP": "IEEE Transactions on Image Processing",
+    "TMI": "IEEE Transactions on Medical Imaging",
+    "TMM": "IEEE Transactions on Multimedia",
+    "TNNLS": "IEEE Transactions on Neural Networks and Learning Systems",
+    "TPAMI": "IEEE Transactions on Pattern Analysis and Machine Intelligence",
+    **{x: x for x in ("Nature Methods", "Pattern Recognition", "PLoS Computational Biology",
+                       "IEEE Transactions on Big Data")},
+}
+CONFERENCES = {"AAAI", "ACL", "ACM Multimedia", "BMVC", "CVPR", "ECCV", "EMNLP",
+               "ICCV", "ICLR", "ICME", "MICCAI", "NeurIPS"}
+
+# Only patch these exact, misassigned legacy links. Later LabHub edits take precedence.
+LEGACY_LINKS = {
+    ("li-et-al-nature-23", "https://link.springer.com/book/10.1007/978-3-031-16876-5"):
+        "https://www.nature.com/articles/s41592-023-01848-5",
+    ("li-et-al-nature-23", "https://doi.org/https://doi.org/10.1101/2022.05.10.491406"):
+        "https://doi.org/10.1038/s41592-023-01848-5",
+    ("li-et-al-springer-22", "https://doi.org/10.1109/TNNLS.2020.3045082"):
+        "https://doi.org/10.1007/978-3-031-16876-5",
+    ("shihao_eventhpe_2021", "https://openaccess.thecvf.com/content/ICCV2021/papers/"
+     "Badamdorj_Joint_Visual_and_Audio_Learning_for_Video_Highlight_Detection_ICCV_2021_paper.pdf"):
+        "https://openaccess.thecvf.com/content/ICCV2021/papers/"
+        "Zou_EventHPE_Event-Based_3D_Human_Pose_and_Shape_Estimation_ICCV_2021_paper.pdf",
+}
+
+
+def publication_venue(paper):
+    name = paper["venue"].split(",", 1)[0].strip()
+    name = re.sub(r"\s+\d{4}\b", "", name)
+    if paper["id"] == "li-et-al-springer-22":
+        return "proceedings", name
+    if name in JOURNALS:
+        return "article", JOURNALS[name]
+    if name.removesuffix(" workshop") in CONFERENCES:
+        return "inproceedings", name
+    return "misc", name
+
+
+def publication_doi(url):
+    # The legacy BibTeX entry supplies the DOI for this IEEE document.
+    if url == "https://ieeexplore.ieee.org/document/9743297":
+        return "10.1109/TMM.2022.3162469"
+    match = re.fullmatch(
+        r"https?://(?:(?:dx\.)?doi\.org|dl\.acm\.org/doi(?:/abs)?|link\.springer\.com/(?:article|book))/"
+        r"(10\.\d{4,9}/[-\w.;()/]+)(?:[?#].*)?", url, re.I
+    )
+    # A preprint DOI must not be assigned to the published version.
+    return match[1] if match and not match[1].startswith("10.48550/") else ""
+
+
+def local_pdf(page, url):
+    # Scholar only accepts a full-text PDF in the abstract page's own directory.
+    if not url.startswith(page) or "/" in url[len(page):].split("?")[0]:
+        return False
+    return bool(re.fullmatch(r"[\w.-]+\.pdf", urlsplit(url[len(page):]).path, re.I))
+
+
+def tex(text):
+    parts = {"\\": r"\textbackslash{}", "~": r"\textasciitilde{}", "^": r"\textasciicircum{}"}
+    return "".join(parts.get(c, "\\" + c if c in "{}%#&_$" else c) for c in " ".join(text.split()))
+
+
+def bibtex(paper, kind, name, url, doi):
+    people = " and ".join("others" if a == "et al." else tex(a) for a in paper["authors"])
+    fields = {"title": "{" + tex(paper["title"]) + "}",
+              "editor" if kind == "proceedings" else "author": people,
+              "year": str(paper["year"])}
+    if kind != "proceedings" and name:
+        fields[{"article": "journal", "inproceedings": "booktitle"}.get(kind, "howpublished")] = tex(name)
+    if doi:
+        fields["doi"] = doi
+    fields["url"] = url
+    values = ",\n".join(f"  {key} = {{{value}}}" for key, value in fields.items())
+    return f"@{kind}{{{paper['id']},\n{values}\n}}\n"
+
+
 class Site:
     def __init__(self, data, out, base, *, noindex=False):
         self.d, self.out, self.base = data, out, base.rstrip("/")
-        self.noindex = noindex
+        self.noindex = noindex or self.base == "https://kulbeargpt.github.io/lab-website-preview"
         self.icons = json.loads((HERE / "template/icons.json").read_text())
         self.urls = []
         people = data["people"]
@@ -170,6 +257,10 @@ class Site:
         # Also accept earlier LabHub exports, which included the full archive.
         self.pubs = sorted((r.copy() for r in data["publications"] if r["year"] >= 2018), key=lambda r: -r["year"])
         for paper in self.pubs:
+            paper["links"] = [
+                {**link, "url": LEGACY_LINKS.get((paper["id"], link["url"]), link["url"])}
+                for link in paper["links"]
+            ]
             paper["venue"] = re.sub(r"\s*(?:,\s*oral(?: presentation)?|\(oral(?: presentation)?\))$", "",
                                     paper["venue"].strip(), flags=re.I)
         self.talks = sorted(data["talks"], key=lambda r: r["date"], reverse=True)
@@ -201,9 +292,11 @@ class Site:
             )
         return ", ".join(parts)
 
-    def links(self, links):
+    def links(self, links, *, bib=False):
         good = [(x["label"], web(x["url"])) for x in links]
         body = "".join(f'<a href="{e(u)}">{e(n)}</a>' for n, u in good if u)
+        if bib:
+            body += '<a href="cite.bib" download>BibTeX</a>'
         return f'<div class="links">{body}</div>' if body else ""
 
     def profile_links(self, p):
@@ -298,6 +391,9 @@ class Site:
             f'<a href="{root}{key}/"{" aria-current=\"page\"" if key == section else ""}>{label}</a>'
             for key, label in NAV
         )
+        share = f'<meta property="og:image" content="{e(self.base)}/{image}">\n' if image else ""
+        if image:
+            share += f'<meta name="twitter:image" content="{e(self.base)}/{image}">\n'
         data = ""
         if ld:
             text = json.dumps({"@context": "https://schema.org", **ld}, ensure_ascii=False)
@@ -317,13 +413,15 @@ class Site:
 <title>{e(full)}</title>
 <meta name="description" content="{e(short(description))}">
 <link rel="canonical" href="{e(url)}">
-<meta property="og:type" content="website">
+<meta name="twitter:card" content="{"summary_large_image" if image else "summary"}">
+<meta name="twitter:title" content="{e(title)}">
+<meta name="twitter:description" content="{e(short(description))}">
+<meta property="og:type" content="{"article" if section == "publications" and ld else "website"}">
 <meta property="og:site_name" content="{LAB_FULL}">
 <meta property="og:title" content="{e(title)}">
 <meta property="og:description" content="{e(short(description))}">
 <meta property="og:url" content="{e(url)}">
-<meta property="og:image" content="{e(self.base)}/{image}">
-{meta}{data}<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo+Narrow:wght@600;700&amp;family=Archivo:wght@400;500;600;700&amp;display=swap">
+{share}{meta}{data}<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo+Narrow:wght@600;700&amp;family=Archivo:wght@400;500;600;700&amp;display=swap">
 <link rel="stylesheet" href="{root}style.css">
 </head>
 <body>
@@ -419,12 +517,12 @@ class Site:
             "name": LAB,
             "alternateName": LAB_FULL,
             "url": f"{self.base}/",
-            "description": ABOUT,
+            "description": HOME_DESCRIPTION,
             "image": f"{self.base}/img/group-lunch.jpg",
             "parentOrganization": {"@type": "CollegeOrUniversity", "name": "University of Alberta"},
             "sameAs": [GITHUB],
         }
-        self.page("", LAB, ABOUT, body, ld=ld)
+        self.page("", LAB, HOME_DESCRIPTION, body, ld=ld)
 
     def publications(self):
         lab = sorted((p for p in self.d["people"] if self.papers[p["id"]]), key=lambda p: p["name"].casefold())
@@ -436,10 +534,15 @@ class Site:
             f'<select id="who"><option value="">Everyone</option>{options}</select></div>'
             + self.chips("Research area", "All areas", AREAS)
         )
+        earlier = '<p id="earlier-work">This collection starts in 2018.'
+        scholar = web(self.director["links"].get("scholar"))
+        if scholar:
+            earlier += f' <a href="{e(scholar)}">Find earlier work on Google Scholar</a>.'
+        earlier += "</p>"
         first = min(r["year"] for r in self.pubs)
         lead = f"{len(self.pubs)} papers, books and edited volumes since {first}."
         rows = self.by_year(self.pubs, lambda r: r["year"], lambda r: self.pub_row(r, "../"))
-        body = f'<div class="band g"><h1>Publications</h1><p>{lead}</p></div>' + self.filtered(
+        body = f'<div class="band g"><h1>Publications</h1><p>{lead}</p>{earlier}</div>' + self.filtered(
             tools, "publication", len(self.pubs), rows
         )
         about = f"{lead} Computer vision and machine learning research by the {LAB_FULL}."
@@ -453,7 +556,13 @@ class Site:
             f'<figure><img src="{root}img/{r["image"]}" alt="{e(r["image_alt"])}"></figure>' if r["image"] else ""
         )
         abstract = f"<h2>Abstract</h2><p>{e(r['abstract'])}</p>" if r["abstract"] else ""
-        links = self.links(r["links"])
+        url = f"{self.base}/{path}"
+        kind, venue = publication_venue(r)
+        sources = [address for link in r["links"] if link["label"].lower() in ("paper", "doi", "pdf")
+                   and (address := web(link["url"]))]
+        doi = next((d for link in sources if (d := publication_doi(link))), "")
+        self.write(path + "cite.bib", bibtex(r, kind, venue, url, doi))
+        links = self.links(r["links"], bib=True)
         body = (
             f'<article><div class="band paper g"><p>{e(r["venue"])}</p><h1>{e(r["title"])}</h1>'
             f"<p>{self.byline(r, root)}</p></div>"
@@ -461,24 +570,39 @@ class Site:
             f'<p><a class="more" href="{root}publications/">All publications</a></p></div></article>'
         )
         about = r["abstract"] or f"{r['title']}. {', '.join(r['authors'])}. {r['venue']}."
+        names = [a for a in r["authors"] if a != "et al."]
         meta = f'<meta name="citation_title" content="{e(r["title"])}">\n' + "".join(
-            f'<meta name="citation_author" content="{e(a)}">\n' for a in r["authors"]
+            f'<meta name="citation_author" content="{e(a)}">\n' for a in names
         )
         meta += f'<meta name="citation_publication_date" content="{r["year"]}">\n'
         ld = {
             "@type": "ScholarlyArticle",
             "headline": r["title"],
-            "author": [{"@type": "Person", "name": a} for a in r["authors"]],
+            "author": [{"@type": "Person", "name": a} for a in names],
             "datePublished": str(r["year"]),
-            "url": f"{self.base}/{path}",
+            "url": url,
         }
-        same = [web(x["url"]) for x in r["links"] if web(x["url"])]
-        if same:
-            ld["sameAs"] = same
+        if kind == "article":
+            meta += f'<meta name="citation_journal_title" content="{e(venue)}">\n'
+            ld["isPartOf"] = {"@type": "Periodical", "name": venue}
+        elif kind in ("inproceedings", "proceedings"):
+            meta += f'<meta name="citation_conference_title" content="{e(venue)}">\n'
+            ld["isPartOf"] = {"@type": "CreativeWork", "name": venue}
+        if kind == "proceedings":
+            ld["@type"] = "Book"
+            ld["editor"] = ld.pop("author")
+        if doi:
+            meta += f'<meta name="citation_doi" content="{e(doi)}">\n'
+            ld["identifier"] = f"https://doi.org/{doi}"
+        if sources:
+            ld["sameAs"] = sources
+        for link in sources:
+            if local_pdf(url, link):
+                meta += f'<meta name="citation_pdf_url" content="{e(link)}">\n'
         if r["abstract"]:
             ld["abstract"] = r["abstract"]
         image = f"img/{r['image']}" if r["image"] else "img/group-lunch.jpg"
-        self.page(path, r["title"], about, body, "publications", ld, meta, image)
+        self.page(path, f"{r['title']} | {r['venue']}", about, body, "publications", ld, meta, image)
 
     def people(self):
         root, pi = "../", self.director
@@ -610,6 +734,8 @@ class Site:
             if (self.out / old / "index.html").exists():
                 continue
             to = "../" * (old.count("/") + 1) + (f"{new}/" if new else "")
+            if old.startswith("publication/") and new == "publications":
+                to += "#earlier-work"
             url = f"{self.base}/{new + '/' if new else ''}"
             self.write(
                 f"{old}/index.html",
