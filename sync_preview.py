@@ -4,10 +4,13 @@ import base64
 import hashlib
 import json
 import os
+import re
 import tempfile
 import time
+from html import escape
 from pathlib import Path
 from urllib.error import HTTPError
+from urllib.parse import unquote, urlsplit
 from urllib.request import urlopen
 
 import build
@@ -62,15 +65,68 @@ def write_images(site, encoded, folder):
         target.write_bytes(image)
 
 
-def render(snapshot, previous, out):
+OLD_SITE = "https://vision-and-learning-lab-ualberta.github.io/"
+DOWNLOAD = "https://drive.google.com/uc?export=download&id="
+
+
+def legacy_links(raw):
+    """Only the original static files may become redirect pages."""
+    files = json.loads(raw)
+    if not isinstance(files, dict) or not files:
+        raise ValueError("Missing legacy downloads")
+    links = {}
+    for path, file_id in files.items():
+        if not re.fullmatch(r"(?:files|talk_slides)/[\w][\w .-]*\.(?:pptx|pdf|html|key)", path, re.ASCII):
+            raise ValueError("Invalid legacy path")
+        if not isinstance(file_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{20,100}", file_id):
+            raise ValueError("Invalid Drive file ID")
+        links[path] = DOWNLOAD + file_id
+    return links
+
+
+def update_talk_links(site, links):
+    # Also handles a sync from an older LabHub export during cutover.
+    for talk in site["talks"]:
+        for link in talk["links"]:
+            url = link["url"]
+            if url.startswith(OLD_SITE):
+                path = unquote(urlsplit(url).path[1:])
+                if path in links:
+                    link["url"] = links[path]
+
+
+def write_download_pages(out, links):
+    # Pages redirects /old.pdf to /old.pdf/ and serves HTML with the correct MIME type.
+    for path, url in links.items():
+        folder = out / path
+        folder.mkdir(parents=True)
+        target = escape(url)
+        page = f"""<!doctype html>
+<html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Download {escape(folder.name)}</title>
+<meta http-equiv="refresh" content="0;url={target}">
+<p>If the download does not start, <a href="{target}">download {escape(folder.name)}</a>.</p>
+</html>
+"""
+        (folder / "index.html").write_text(page, encoding="utf-8")
+
+
+def render(snapshot, previous, out, links=None):
     site = snapshot["site"]
     counts = validate_counts(site, previous)
+    if links:
+        update_talk_links(site, links)
     with tempfile.TemporaryDirectory() as temp:
         images = Path(temp)
         write_images(site, snapshot["images"], images)
         build.check(site, images)
         out.mkdir()
         build.Site(site, out, PREVIEW, noindex=True).build(images)
+    if links:
+        write_download_pages(out, links)
     # Compare the output, so a template or image edit also triggers a deployment.
     digest = hashlib.sha256()
     for path in sorted(out.rglob("*")):
@@ -84,8 +140,11 @@ def render(snapshot, previous, out):
 
 
 def main():
+    links = legacy_links(os.environ["LEGACY_DOWNLOADS"])
+    if len(links) != 117 or len(set(links.values())) != 117:
+        raise ValueError("Incomplete legacy download mapping")
     previous = last_release()
-    changed = render(download(FEED, 48 * 1024 * 1024), previous, Path("_site"))
+    changed = render(download(FEED, 48 * 1024 * 1024), previous, Path("_site"), links)
     print("Ready to publish" if changed else "Already up to date")
     if "GITHUB_OUTPUT" in os.environ:
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:

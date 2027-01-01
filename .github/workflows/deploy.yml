@@ -25,6 +25,8 @@ jobs:
           python-version: "3.13"
       - name: Fetch public LabHub data, validate and build the preview
         id: sync
+        env:
+          LEGACY_DOWNLOADS: ${{ secrets.LEGACY_DOWNLOADS }}
         run: python sync_preview.py
       - uses: actions/upload-pages-artifact@v5
         if: steps.sync.outputs.changed == 'true'
